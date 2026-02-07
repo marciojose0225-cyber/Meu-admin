@@ -1,0 +1,115 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataStoreService = game:GetService("DataStoreService")
+
+-- âš™ï¸ CONFIGURAÃ‡ÃƒO
+local ADMINS = {
+    [123456789] = "Owner",      -- Substitua pelo seu UserId
+    [987654321] = "Moderator",  -- Adicione outros admins
+}
+
+local BAN_DATASTORE = DataStoreService:GetDataStore("BannedPlayers_V1")
+local LOG_DATASTORE = DataStoreService:GetDataStore("AdminLogs_V1")
+
+-- ðŸ”Œ Cria RemoteEvent para comunicaÃ§Ã£o segura
+local adminEvent = Instance.new("RemoteEvent", ReplicatedStorage)
+adminEvent.Name = "AdminCommandEvent"
+
+-- âœ… FunÃ§Ã£o para verificar se Ã© admin
+local function isAdmin(player)
+    return ADMINS[player.UserId] ~= nil
+end
+
+-- âœ… FunÃ§Ã£o para registrar aÃ§Ãµes em log
+local function logAction(admin, action, target, reason)
+    local timestamp = os.date("%Y-%m-%d %H:%M:%S")
+    local logMessage = string.format("[%s] Admin: %s | AÃ§Ã£o: %s | Alvo: %s | Motivo: %s",
+        timestamp, admin, action, target, reason or "N/A")
+    
+    print(logMessage) -- Console do servidor
+    
+    -- Salva em DataStore (opcional)
+    pcall(function()
+        LOG_DATASTORE:UpdateAsync("log_" .. math.random(1, 999999), function(old)
+            return logMessage
+        end)
+    end)
+end
+
+-- âœ… Verifica banimento ao jogador entrar
+Players.PlayerAdded:Connect(function(player)
+    local isBanned = false
+    
+    pcall(function()
+        isBanned = BAN_DATASTORE:GetAsync("ban_" .. player.UserId) == true
+    end)
+    
+    if isBanned then
+        player:Kick("âŒ VocÃª estÃ¡ permanentemente BANIDO deste servidor.")
+    else
+        print("âœ… Jogador permitido: " .. player.Name)
+    end
+end)
+
+-- ðŸŽ® EXECUTAR COMANDOS
+adminEvent.OnServerEvent:Connect(function(sender, cmd, targetName, reason)
+    -- ðŸ”’ VALIDAÃ‡ÃƒO DE SEGURANÃ‡A
+    if not isAdmin(sender) then
+        warn("âš ï¸ TENTATIVA SUSPEITA: " .. sender.Name .. " tentou usar comando admin!")
+        sender:Kick("Acesso nÃ£o autorizado ao painel de admin.")
+        return
+    end
+
+    local target = Players:FindFirstChild(targetName)
+    
+    -- âš ï¸ Valida alvo
+    if not target and cmd ~= "logs" then
+        sender:Notify({
+            Title = "Erro",
+            Text = "Jogador '" .. targetName .. "' nÃ£o encontrado.",
+            Duration = 3
+        })
+        return
+    end
+
+    -- ðŸš€ COMANDOS DISPONÃVEIS
+    if cmd == "kick" then
+        logAction(sender.Name, "KICK", target.Name, reason)
+        target:Kick("VocÃª foi removido do servidor.\nMotivo: " .. (reason or "Sem motivo"))
+        
+    elseif cmd == "ban" then
+        logAction(sender.Name, "BAN", target.Name, reason)
+        pcall(function()
+            BAN_DATASTORE:SetAsync("ban_" .. target.UserId, true)
+        end)
+        target:Kick("ðŸš« BANIDO PERMANENTEMENTE!\nMotivo: " .. (reason or "Sem motivo"))
+        
+    elseif cmd == "unban" then
+        logAction(sender.Name, "UNBAN", targetName, "N/A")
+        pcall(function()
+            BAN_DATASTORE:RemoveAsync("ban_" .. targetName)
+        end)
+        
+    elseif cmd == "punish" then
+        if target and target.Character then
+            logAction(sender.Name, "PUNISH", target.Name, reason)
+            target.Character:MoveTo(Vector3.new(0, -500, 0)) -- Envia para o vazio
+        end
+        
+    elseif cmd == "logs" then
+        print("ðŸ“‹ Logs solicitados por: " .. sender.Name)
+        
+    elseif cmd == "announce" then
+        local message = reason or "Aviso importante!"
+        for _, plr in pairs(Players:GetPlayers()) do
+            plr:Notify({
+                Title = "ðŸ“¢ AnÃºncio",
+                Text = message,
+                Duration = 5
+            })
+        end
+        logAction(sender.Name, "ANNOUNCE", "Todos", message)
+    end
+end)
+
+print("âœ… Sistema de Admin carregado com sucesso!")
